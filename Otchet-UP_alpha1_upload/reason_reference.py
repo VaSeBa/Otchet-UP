@@ -14,6 +14,7 @@ def import_reference(source):
     frame = read_raw(Path(source), "prichiny_sprav")
     frame["prichina"] = norm_reason(frame["prichina"])
     frame = frame.dropna(subset=["prichina"])
+    frame["status_tek"] = frame["status_tek"].str.strip().str.casefold().map({"входит": "Входит", "не входит": "Не входит"})
     if frame.empty or frame.prichina.duplicated().any() or not frame.status_tek.isin(["Входит", "Не входит"]).all():
         raise ValueError("Справочник пуст, содержит дубли или недопустимые статусы")
     path = store_path()
