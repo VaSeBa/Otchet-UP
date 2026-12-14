@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Окно программы «Отчёт блока по УП»."""
-import json
 import os
 import queue
 import sys
@@ -11,25 +10,22 @@ from tkinter import (BOTH, END, LEFT, W, Button, Entry, Frame, Label, StringVar,
                      filedialog, messagebox)
 
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
-SETTINGS = BASE / "настройки_отчета.json"
 
 
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("Отчёт блока по УП — 2.0 Alpha 2")
+        root.title("Отчёт блока по УП — 2.0 Alpha 3")
         root.geometry("780x620")
         self.q = queue.Queue()
-        s = self._load()
-        self.v = {k: StringVar(value=s.get(k, "")) for k in
-                  ["folder", "template", "hist", "out", "days", "date", "aup", "ssch"]}
+        self.v = {k: StringVar(value="") for k in
+                  ["folder", "template", "out", "days", "date", "aup", "ssch"]}
         self.v["days"].set("")       # N всегда вводится заново — чтобы не остался прошлый
 
         f = Frame(root, padx=10, pady=8)
         f.pack(fill=BOTH)
-        rows = [("Папка с выгрузками (Для СЧ, СЯЧ, НН, Причины, ШЧ)", "folder", "dir"),
+        rows = [("Папка с выгрузками (Для СЧ, СЯЧ, НН, п.xlsx, ШЧ)", "folder", "dir"),
                 ("Шаблон — презентация прошлого месяца (.pptx)", "template", "pptx"),
-                ("Файл истории (История.xlsx)", "hist", "xlsx"),
                 ("Папка для результата (пусто = папка выгрузок)", "out", "dir")]
         for i, (lbl, key, kind) in enumerate(rows):
             Label(f, text=lbl, anchor=W).grid(row=2 * i, column=0, columnspan=2, sticky=W)
@@ -53,22 +49,24 @@ class App:
                           bg="#1F4E79", fg="white")
         self.btn.pack(side=LEFT)
         Button(b, text="Шаблон файла ШЧ", command=self.shch).pack(side=LEFT, padx=8)
+        Button(b, text="Справочник причин…", command=self.import_reasons).pack(side=LEFT, padx=4)
         Button(b, text="Открыть папку результата", command=self.open_out).pack(side=LEFT)
+        Label(root, text="История.xlsx создаётся автоматически в папке результата.").pack(anchor=W, padx=10)
 
         self.log = Text(root, height=18, wrap="word")
         self.log.pack(fill=BOTH, expand=True, padx=10, pady=(0, 10))
         root.after(200, self.poll)
 
     # --- служебное -----------------------------------------------------------
-    def _load(self):
-        try:
-            return json.loads(SETTINGS.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-
-    def _save(self):
-        keep = {k: self.v[k].get() for k in ["folder", "template", "hist", "out"]}
-        SETTINGS.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    def import_reasons(self):
+        from reason_reference import import_reference
+        p = filedialog.askopenfilename(title="Импорт справочника (лист Причины)", filetypes=[("Excel", "*.xlsx")])
+        if p:
+            try:
+                n = import_reference(p)
+                self.write(f"Справочник сохранён локально: {n} причин. Повторный импорт не требуется.")
+            except Exception as exc:
+                messagebox.showerror("Справочник", str(exc))
 
     def pick(self, key, kind):
         if kind == "dir":
@@ -114,15 +112,13 @@ class App:
             messagebox.showwarning("Нужно N", "Укажите N — за сколько дней месяца выгружена "
                                               "СЯЧ (например, 20 при выгрузке на 20-е число).")
             return
-        for key, name in [("folder", "папку с выгрузками"), ("template", "шаблон презентации"),
-                          ("hist", "файл истории")]:
+        for key, name in [("folder", "папку с выгрузками"), ("template", "шаблон презентации")]:
             if not self.v[key].get():
                 messagebox.showwarning("Не заполнено", f"Укажите {name}.")
                 return
         if not messagebox.askyesno("Проверка N", f"СЯЧ будет рассчитана как дни явки / {days}.\n"
                                                  f"Это верное число дней?"):
             return
-        self._save()
         self.btn.config(state="disabled")
         threading.Thread(target=self.work, daemon=True).start()
 
@@ -136,7 +132,7 @@ class App:
 
             out, prep = pipeline.run(
                 self.v["folder"].get(), int(self.v["days"].get()), self.v["template"].get(),
-                self.v["hist"].get(), self.v["out"].get() or None,
+                None, self.v["out"].get() or None,
                 self.v["date"].get().strip() or None, num("aup"), num("ssch"), self.write)
             self.write(f"\nПрезентация: {out}\nПроверки и расчёты: {prep}")
         except Exception as e:
