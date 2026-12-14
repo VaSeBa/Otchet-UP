@@ -13,6 +13,8 @@ import re
 import pandas as pd
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
+from pptx.enum.dml import MSO_THEME_COLOR
+from pptx.dml.color import RGBColor
 
 import config as C
 
@@ -262,7 +264,7 @@ def build(template, out_path, hist, res, log=print):
                 names = [s.name for s in ch.plots[0].series]      # « ШЧ», « СЧ», « СЯЧ»
                 data = [(n, g[n.strip()].round(0).tolist()) for n in names]
                 cats = [MON_LOW[m - 1] for m in g.index]
-                fill_chart(ch, cats, keep_past(ch, cats, data, res["month"]), "#,##0")
+                fill_chart(ch, cats, data if group == "Производственные" else keep_past(ch, cats, data, res["month"]), "#,##0")
                 done.append(f"{idx}: {group}")
 
         # --- Слайды 5–7: категории ------------------------------------------
@@ -340,6 +342,18 @@ def build(template, out_path, hist, res, log=print):
             if len(names) > 1:
                 data.append((names[1], top["%"].tolist()))
             fill_chart(ch, top["причина увольнения"].tolist(), data)
+            ser = ch.series[0]
+            for node in list(ser._element.findall(f"{NS_C}dPt")):
+                ser._element.remove(node)
+            for i, st in enumerate(top["Статус"]):
+                f = ser.points[i].format.fill
+                f.solid()
+                if st == "Входит":
+                    f.fore_color.theme_color = MSO_THEME_COLOR.ACCENT_2
+                elif st == "Не входит":
+                    f.fore_color.theme_color = MSO_THEME_COLOR.ACCENT_1
+                else:
+                    f.fore_color.rgb = RGBColor(150, 150, 150)
             done.append(f"{idx}: причины (топ-{len(top)})")
 
     prs.save(out_path)
