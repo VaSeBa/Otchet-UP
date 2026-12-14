@@ -130,6 +130,113 @@ def op_series(h_op, group):
     return g
 
 
+def restore_history(template, h, year, month, log=print):
+    """Предыдущие месяцы: заполненные значения утверждённого шаблона приоритетны."""
+    if month == 1:
+        return h
+    prs = Presentation(template)
+    changed = 0
+
+    def put(sheet, key, label, m, values):
+        nonlocal changed
+        if not m or m >= month:
+            return
+        values = {k: v for k, v in values.items() if v is not None and not pd.isna(v)}
+        if not values:
+            return
+        df = h[sheet]
+        ident = {"Год": year, "Месяц_№": m}
+        if key:
+            ident[key] = label
+        if not df.empty and all(k in df for k in ident):
+            mask = pd.Series(True, index=df.index)
+            for k, v in ident.items():
+                mask &= df[k].eq(v)
+            ids = df.index[mask]
+        else:
+            ids = []
+        if len(ids) == 0:
+            h[sheet] = pd.concat([df, pd.DataFrame([{**ident, **values}])], ignore_index=True)
+            changed += len(values)
+            return
+        for k, v in values.items():
+            if k not in df:
+                df[k] = float("nan")
+            for i in ids:
+                old = df.at[i, k]
+                if pd.isna(old) or old != v:
+                    df.at[i, k] = v
+                    changed += 1
+                    if sheet == "Текучесть" and k.endswith("%") and "ССЧ" in df:
+                        df.at[i, "ССЧ"] = float("nan")
+        if sheet == "ОП" and all(k in df for k in ("ШЧ", "СЧ", "ШЕ")):
+            df.loc[ids, "ШЕ"] = df.loc[ids, "ШЧ"] - df.loc[ids, "СЧ"]
+
+    def mon(label):
+        t = norm(label)
+        return MON_LOW.index(t) + 1 if t in MON_LOW else None
+
+    for slide in prs.slides:
+        title = slide_title(slide)
+        charts = [sh.chart for sh in slide.shapes if sh.has_chart]
+        if title.startswith("численность персонала"):
+            for ch in charts:
+                t = norm(ch.chart_title.text_frame.text) if ch.has_title else ""
+                group = next((g for g in C.OP_ORDER if norm(g) == t), None)
+                if not group:
+                    continue
+                for i, label in enumerate(ch.plots[0].categories):
+                    vals = {s.name.strip(): s.values[i] for s in ch.plots[0].series
+                            if s.name.strip() in ("ШЧ", "СЧ", "СЯЧ")}
+                    put("ОП", "Группа", group, mon(label), vals)
+        elif "по категории персонала" in title and charts:
+            metric = ("СЧ" if title.startswith("списочная") else
+                      "СЯЧ" if title.startswith("среднеявочная") else "ШЧ")
+            ch = charts[0]
+            for s in ch.plots[0].series:
+                for i, label in enumerate(ch.plots[0].categories):
+                    put("КАТ", "Категория", " ".join(str(label).split()), mon(s.name),
+                        {metric: s.values[i]})
+        elif title.startswith("текучесть персонала"):
+            for sh in slide.shapes:
+                if not sh.has_table:
+                    continue
+                tb = sh.table
+                for j in range(1, len(tb.columns)):
+                    vals = {}
+                    for i in range(1, len(tb.rows)):
+                        k = tb.cell(i, 0).text.strip()
+                        if k not in ("Общий, %", "Общий, чел.", "Чистый, %", "Чистый, чел."):
+                            continue
+                        raw = tb.cell(i, j).text.replace("%", "").replace(" ", "").replace(",", ".")
+                        try:
+                            vals[k] = float(raw) / (100 if k.endswith("%") else 1)
+                        except ValueError:
+                            pass
+                    put("Текучесть", None, None, mon(tb.cell(0, j).text), vals)
+    log(f"  История: восстановлено/уточнено значений прошлых месяцев из шаблона: {changed}")
+    return h
+
+
+def keep_past(chart, categories, series, month, month_axis=True):
+    """Не пересчитывает уже показанные значения, включая исторические итоги."""
+    old_cats = [norm(c) for c in chart.plots[0].categories]
+    old_series = {norm(s.name): s.values for s in chart.plots[0].series}
+    result = []
+    for name, vals in series:
+        vals = list(vals)
+        prior = old_series.get(norm(name))
+        if prior is not None:
+            for i, label in enumerate(categories):
+                t = norm(label if month_axis else name)
+                if t in MON_LOW and MON_LOW.index(t) + 1 < month and norm(label) in old_cats:
+                    value = prior[old_cats.index(norm(label))]
+                    if value is not None and not pd.isna(value):
+                        vals[i] = value
+        result.append((name, vals))
+    return result
+
+
 def build(template, out_path, hist, res, log=print):
     """hist — словарь листов истории за год (history.year_slice), res — расчёт месяца."""
     prs = Presentation(template)
@@ -154,7 +261,8 @@ def build(template, out_path, hist, res, log=print):
                 g = op_series(h_op, group)
                 names = [s.name for s in ch.plots[0].series]      # « ШЧ», « СЧ», « СЯЧ»
                 data = [(n, g[n.strip()].round(0).tolist()) for n in names]
-                fill_chart(ch, [MON_LOW[m - 1] for m in g.index], data, "#,##0")
+                cats = [MON_LOW[m - 1] for m in g.index]
+                fill_chart(ch, cats, keep_past(ch, cats, data, res["month"]), "#,##0")
                 done.append(f"{idx}: {group}")
 
         # --- Слайды 5–7: категории ------------------------------------------
@@ -171,7 +279,7 @@ def build(template, out_path, hist, res, log=print):
                 if all(v is None or pd.isna(v) for v in vals):
                     continue
                 series.append((MON_CAP[m - 1], vals))
-            fill_chart(ch, cats_tpl, series, "#,##0")
+            fill_chart(ch, cats_tpl, keep_past(ch, cats_tpl, series, res["month"], False), "#,##0")
             done.append(f"{idx}: {metric} по категориям ({len(series)} мес.)")
 
         # --- Слайд 8: дефицитные профессии ------------------------------------
@@ -215,7 +323,8 @@ def build(template, out_path, hist, res, log=print):
             for s in ch.plots[0].series:
                 col = "Общий, %" if norm(s.name).startswith("общий") else "Чистый, %"
                 data.append((s.name, t[col].tolist()))
-            fill_chart(ch, [MON_CAP[m - 1] for m in months], data, "0.00%")
+            cats = [MON_CAP[m - 1] for m in months]
+            fill_chart(ch, cats, keep_past(ch, cats, data, res["month"]), "0.00%")
             done.append(f"{idx}: текучесть ({len(months)} мес.)")
 
         # --- Слайд 10: причины ------------------------------------------------
