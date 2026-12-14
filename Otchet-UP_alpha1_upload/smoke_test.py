@@ -39,6 +39,27 @@ def run():
         prs.save(target)
         assert list(Presentation(target).slides[0].shapes[0].chart.series[0].values) == [1.0]
 
+        import build_pptx
+        import history
+        prs2 = Presentation()
+        slide2 = prs2.slides.add_slide(prs2.slide_layouts[6])
+        slide2.shapes.add_textbox(Inches(1), Inches(0), Inches(5), Inches(1)).text_frame.text = "Численность персонала"
+        cd = CategoryChartData()
+        cd.categories = ["ноябрь"]
+        cd.add_series("ШЧ", [100])
+        cd.add_series("СЧ", [60])
+        cd.add_series("СЯЧ", [40])
+        ch = slide2.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1), Inches(5), Inches(3), cd).chart
+        ch.has_title = True
+        ch.chart_title.text_frame.text = "АУП"
+        tpl = folder / "previous.pptx"
+        prs2.save(tpl)
+        h = history.load(folder / "absent.xlsx")
+        h["ОП"] = pd.DataFrame([{"Год": 2026, "Месяц_№": 11, "Группа": "АУП", "СЧ": 60, "СЯЧ": 45, "ШЧ": float("nan"), "ШЕ": float("nan")}])
+        restored = build_pptx.restore_history(tpl, h, 2026, 12, lambda x: None)["ОП"].iloc[0]
+        assert restored["ШЧ"] == 100 and restored["СЯЧ"] == 40 and restored["ШЕ"] == 40
+        assert build_pptx.keep_past(ch, ["ноябрь", "декабрь"], [("ШЧ", [None, 110])], 12) == [("ШЧ", [100.0, 110])]
+
 
 if __name__ == '__main__':
     run()
