@@ -17,7 +17,7 @@ SETTINGS = BASE / "настройки_отчета.json"
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("Отчёт блока по УП — автоматическая сборка")
+        root.title("Отчёт блока по УП — 2.0 Alpha 2")
         root.geometry("780x620")
         self.q = queue.Queue()
         s = self._load()
