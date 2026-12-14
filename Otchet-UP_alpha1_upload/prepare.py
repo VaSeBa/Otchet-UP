@@ -25,6 +25,7 @@ from pathlib import Path
 import pandas as pd
 
 import config as C
+from reason_reference import load_reference
 from loaders import ENGINE, find_file, op_group, read_prichiny, read_raw, read_sprav
 
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
@@ -332,7 +333,11 @@ def build_tek(pr, sprav, ssch, ck, period_start, period_end):
     top = (pr.prichina.fillna("(пусто)").value_counts().rename_axis("причина увольнения")
              .reset_index(name="количество"))
     top["%"] = top["количество"] / total
-    return tek, (top.head(C.TOP_REASONS) if C.TOP_REASONS else top), top
+    top["Статус"] = top["причина увольнения"].map(dict(zip(sprav.prichina, sprav.status_tek))).fillna("Не определён")
+    top = top.sort_values(["количество", "причина увольнения"], ascending=[False, True]).reset_index(drop=True)
+    visible = top[top["причина увольнения"] != "(пусто)"].head(C.TOP_REASONS).copy()
+    ck.add(src, "Не показано на слайде 10 (пустые и за пределами ТОП-32)", int(total - visible["количество"].sum()), level="Инфо")
+    return tek, visible, top
 
 
 # ---------------------------------------------------------------------------
@@ -387,11 +392,9 @@ def run(folder, n_days, out_dir=None, date=None, aup_syach=None, ssch_manual=Non
             data[key] = read_prichiny(files[key])
         elif key == "prichiny_sprav":
             try:
-                data[key] = read_sprav(files.get("prichiny"), folder, BASE)
-            except FileNotFoundError:
-                data[key] = None
-                log("  справочник причин не найден — статус «входит/не входит» не проставить")
-                continue
+                data[key] = load_reference(folder)
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(str(exc)) from exc
             files[key] = Path(data[key].attrs["source"])
         else:
             data[key] = read_raw(files[key], key)
