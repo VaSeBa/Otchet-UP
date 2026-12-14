@@ -50,13 +50,14 @@ def detach_external(chart):
             part.drop_rel(rid) if hasattr(part, "drop_rel") else part.rels.pop(rid)
 
 
-def fill_chart(chart, categories, series, number_format="General"):
+def fill_chart(chart, categories, series, number_format="General", series_formats=None):
     """series: список (имя, значения). None = пустая точка (как было у ШЧ за август)."""
     detach_external(chart)
     cd = CategoryChartData(number_format=number_format)
     cd.categories = categories
     for name, vals in series:
-        cd.add_series(name, [None if (v is None or pd.isna(v)) else float(v) for v in vals])
+        cd.add_series(name, [None if (v is None or pd.isna(v)) else float(v) for v in vals],
+                      number_format=(series_formats or {}).get(name, number_format))
     chart.replace_data(cd)
 
 
@@ -239,6 +240,69 @@ def keep_past(chart, categories, series, month, month_axis=True):
     return result
 
 
+# Один цвет на календарный месяц, одинаковый на слайдах 5–7.
+MONTH_COLORS = ("4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47",
+                "264478", "9E480E", "008C95", "7030A0", "C00000", "667A31")
+
+
+def color_months(chart):
+    for ser in chart.series:
+        name = norm(ser.name)
+        if name not in MON_LOW:
+            continue
+        for node in list(ser._element.findall(f"{NS_C}dPt")):
+            ser._element.remove(node)
+        fill = ser.format.fill
+        fill.solid()
+        fill.fore_color.rgb = RGBColor.from_string(MONTH_COLORS[MON_LOW.index(name)])
+
+
+def reason_formats(chart):
+    for ser in chart.series:
+        fmt = "0.00%" if "%" in ser.name else "0"
+        # Старые индивидуальные подписи привязаны к позиции причины, не к причине.
+        for labels in ser._element.findall(f"{NS_C}dLbls"):
+            for node in list(labels.findall(f"{NS_C}dLbl")):
+                labels.remove(node)
+        ser.data_labels.number_format = fmt
+        ser.data_labels.number_format_is_linked = False
+
+
+def update_turnover_table(tables, data, month):
+    table = next((sh.table for sh in tables
+                  if "коэффициент текучести" in norm(sh.table.cell(0, 0).text)), None)
+    if table is None:
+        raise ValueError("Слайд текучести: верхняя таблица коэффициентов не найдена")
+    rowmap = {"общий, %": ("Общий, %", pct), "общий, чел.": ("Общий, чел.", num),
+              "чистый, %": ("Чистый, %", pct), "чистый, чел.": ("Чистый, чел.", num)}
+    rows = {}
+    for r in range(1, len(table.rows)):
+        key = norm(table.cell(r, 0).text).rstrip(".")
+        # Допускаем точку/пробел/перенос строки в подписи.
+        match = next((k for k in rowmap if k.rstrip(".") == key), None)
+        if match:
+            rows[match] = r
+    if len(rows) != 4:
+        raise ValueError("Слайд текучести: не найдены все четыре строки верхней таблицы")
+    months = data["Месяц_№"].tolist()
+    if month not in months:
+        raise ValueError("Нет данных текучести за отчётный месяц; слайд 9 не обновлён")
+    resize_table_cols(table, len(months) + 1)
+    for j, m in enumerate(months, 1):
+        set_cell(table.cell(0, j), MON_CAP[m - 1])
+    for key, r in rows.items():
+        col, fmt = rowmap[key]
+        for j, value in enumerate(data[col].tolist(), 1):
+            cell = table.cell(r, j)
+            expected = fmt(value)
+            set_cell(cell, expected)
+            if cell.text.strip() != expected:
+                raise ValueError(f"Слайд 9: не записана ячейка {col}, месяц {months[j-1]}")
+    j = months.index(month) + 1
+    if any(not table.cell(r, j).text.strip() for r in rows.values()):
+        raise ValueError("Слайд 9: отсутствуют значения текучести за текущий месяц")
+
+
 def build(template, out_path, hist, res, log=print):
     """hist — словарь листов истории за год (history.year_slice), res — расчёт месяца."""
     prs = Presentation(template)
@@ -282,6 +346,7 @@ def build(template, out_path, hist, res, log=print):
                     continue
                 series.append((MON_CAP[m - 1], vals))
             fill_chart(ch, cats_tpl, keep_past(ch, cats_tpl, series, res["month"], False), "#,##0")
+            color_months(ch)
             done.append(f"{idx}: {metric} по категориям ({len(series)} мес.)")
 
         # --- Слайд 8: дефицитные профессии ------------------------------------
@@ -308,18 +373,9 @@ def build(template, out_path, hist, res, log=print):
         elif title.startswith("текучесть персонала"):
             t = h_tek.sort_values("Месяц_№")
             months = t["Месяц_№"].tolist()
-            tb = tables[0].table
-            resize_table_cols(tb, len(months) + 1)
-            for j, m in enumerate(months, 1):
-                set_cell(tb.cell(0, j), MON_CAP[m - 1])
-            rowmap = {"общий, %": ("Общий, %", pct), "общий, чел.": ("Общий, чел.", num),
-                      "чистый, %": ("Чистый, %", pct), "чистый, чел.": ("Чистый, чел.", num)}
-            for r in range(1, len(tb.rows)):
-                key = norm(tb.cell(r, 0).text)
-                if key in rowmap:
-                    col, fmt = rowmap[key]
-                    for j, v in enumerate(t[col].tolist(), 1):
-                        set_cell(tb.cell(r, j), fmt(v))
+            if res["tek"] is None:
+                raise ValueError("Нет расчёта текучести за текущий месяц")
+            update_turnover_table(tables, t, res["month"])
             ch = charts[0].chart
             data = []
             for s in ch.plots[0].series:
@@ -341,7 +397,9 @@ def build(template, out_path, hist, res, log=print):
             data = [(names[0], top["количество"].tolist())]
             if len(names) > 1:
                 data.append((names[1], top["%"].tolist()))
-            fill_chart(ch, top["причина увольнения"].tolist(), data)
+            fill_chart(ch, top["причина увольнения"].tolist(), data, "0",
+                       series_formats={name: ("0.00%" if "%" in name else "0") for name in names})
+            reason_formats(ch)
             ser = ch.series[0]
             for node in list(ser._element.findall(f"{NS_C}dPt")):
                 ser._element.remove(node)
