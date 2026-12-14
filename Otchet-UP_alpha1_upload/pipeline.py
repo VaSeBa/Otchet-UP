@@ -15,7 +15,7 @@ def run(folder, n_days, template, hist_path, out_dir=None, date=None,
     folder = Path(folder)
     out_dir = Path(out_dir) if out_dir else folder
     out_dir.mkdir(parents=True, exist_ok=True)
-    hist_path = Path(hist_path)
+    hist_path = Path(hist_path) if hist_path else out_dir / "История.xlsx"
 
     log("1/3 Подготовка данных…")
     res = prepare.run(folder, n_days, out_dir, date, aup_syach, ssch,
