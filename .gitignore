@@ -1,0 +1,33 @@
+# Рабочие выгрузки, история, презентации, резервные копии
+*.xlsx
+*.xls
+*.xlsm
+*.xlsb
+*.csv
+*.tsv
+*.pptx
+*.ppt
+*.pdf
+*.zip
+*.7z
+*.rar
+*.bak
+*.log
+*.json
+~$*
+/data/
+/input/
+/output/
+/reports/
+# Python / сборка
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.exe
+*.spec
+.pytest_cache/
+.env
+.env.*
