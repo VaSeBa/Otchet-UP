@@ -60,6 +60,27 @@ def run():
         assert restored["ШЧ"] == 100 and restored["СЯЧ"] == 40 and restored["ШЕ"] == 40
         assert build_pptx.keep_past(ch, ["ноябрь", "декабрь"], [("ШЧ", [None, 110])], 12) == [("ШЧ", [100.0, 110])]
 
+        import config as C
+        import prepare
+        import reason_reference
+        from unittest.mock import patch
+        import os
+        assert C.PROD_EXCLUDE == {"АУП"}
+        assert loaders.op_group(pd.Series(["ОП Новый Уренгой", "ОП Новый Уренгой – Основное"])).tolist() == ["ОП Новый Уренгой", "АУП"]
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(folder)}):
+            reference = folder / "Причины.xlsx"
+            assert reason_reference.import_reference(reference) == 1
+            assert reason_reference.load_reference(folder).status_tek.tolist() == ["Входит"]
+        reasons = [f"ПРИЧИНА {i:02d}" for i in range(35)]
+        pr = pd.DataFrame({"tab": [str(i) for i in range(36)], "prichina": reasons + [None],
+                           "status_tek": [None] * 36, "d_uvol": pd.Timestamp("2026-12-01")})
+        pr.attrs["source"] = "synthetic"
+        ref = pd.DataFrame({"prichina": reasons, "status_tek": ["Входит"] * 35})
+        tek, top, allr = prepare.build_tek(pr, ref, 100, prepare.Checks(), pd.Timestamp("2026-12-01"), pd.Timestamp("2026-12-31"))
+        assert len(top) == 32 and len(allr) == 36 and tek["Общий, чел."] == 36
+        assert top["Статус"].eq("Входит").all()
+        assert abs(top["%"].sum() - 32/36) < 1e-9
+
 
 if __name__ == '__main__':
     run()
