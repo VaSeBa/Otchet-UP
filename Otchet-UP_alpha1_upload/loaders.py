@@ -21,6 +21,11 @@ def _norm_name(s: str) -> str:
 def find_file(folder: Path, key: str) -> Path:
     """Ищет файл источника по части имени (регистр, «!», «_» не важны)."""
     pat = C.SOURCES[key]["pattern"]
+    if key == "prichiny":
+        hits = [p for p in folder.glob("*.xls*") if p.stem.casefold().strip() in ("п", "p")]
+        if not hits:
+            raise FileNotFoundError("Не найдена сырая выгрузка увольнений п.xlsx")
+        return max(hits, key=lambda p: p.stat().st_mtime)
     def ok(name: str) -> bool:
         # короткие маски («нн», «сяч») ищем как отдельное слово, длинные — как подстроку
         return pat in name.split() if len(pat) <= 3 else pat in name
@@ -101,7 +106,7 @@ def read_raw(path: Path, key: str) -> pd.DataFrame:
 
 def op_group(op: pd.Series) -> pd.Series:
     """Название ОП из выгрузки → группа для слайдов (без учёта регистра)."""
-    return op.str.upper().map(C.OP_GROUP)
+    return (op.str.upper().str.replace(r"[–—−]", "-", regex=True).str.replace("«", '"').str.replace("»", '"').str.strip().map(C.OP_GROUP))
 
 
 # ---------------------------------------------------------------------------
