@@ -7,7 +7,7 @@ import threading
 import traceback
 from pathlib import Path
 from tkinter import (BOTH, END, LEFT, W, Button, Entry, Frame, Label, StringVar, Text, Tk,
-                     filedialog, messagebox)
+                     filedialog, messagebox, BooleanVar, Checkbutton)
 
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 
@@ -15,7 +15,7 @@ BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("Отчёт блока по УП — 2.0 Alpha 3")
+        root.title("Отчёт блока по УП — 2.0 Alpha 4")
         root.geometry("780x620")
         self.q = queue.Queue()
         self.v = {k: StringVar(value="") for k in
@@ -43,6 +43,8 @@ class App:
             Label(g, text=lbl, anchor=W).grid(row=i, column=0, sticky=W)
             Entry(g, textvariable=self.v[key], width=14).grid(row=i, column=1, sticky=W, padx=6)
 
+        self.fill_excel = BooleanVar(value=True)
+        Checkbutton(root, text="Дозаполнить копии !Слайд 1-3 и !Слайд 4-8", variable=self.fill_excel).pack(anchor=W, padx=10)
         b = Frame(root, padx=10, pady=6)
         b.pack(fill=BOTH)
         self.btn = Button(b, text="Сформировать отчёт", command=self.start, width=24,
@@ -133,7 +135,7 @@ class App:
             out, prep = pipeline.run(
                 self.v["folder"].get(), int(self.v["days"].get()), self.v["template"].get(),
                 None, self.v["out"].get() or None,
-                self.v["date"].get().strip() or None, num("aup"), num("ssch"), self.write)
+                self.v["date"].get().strip() or None, num("aup"), num("ssch"), self.write, fill_excel=self.fill_excel.get())
             self.write(f"\nПрезентация: {out}\nПроверки и расчёты: {prep}")
         except Exception as e:
             self.write(f"\nОШИБКА: {e}\n{traceback.format_exc()}")
