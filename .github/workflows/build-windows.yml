@@ -1,0 +1,44 @@
+name: Build Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**.py'
+      - 'requirements*.txt'
+      - 'VERSION'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Test sources
+        run: python smoke_test.py
+      - name: Build EXE
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name Otchet_UP --collect-data pptx app.py
+      - name: Test packaged EXE
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path 'dist/Otchet_UP.exe').Path -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "EXE self-test failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Otchet_UP_Windows_x64
+          path: dist/Otchet_UP.exe
+          if-no-files-found: error
+          retention-days: 30
