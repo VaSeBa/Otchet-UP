@@ -450,10 +450,16 @@ def run(folder, n_days, out_dir=None, date=None, aup_syach=None, ssch_manual=Non
     op["ШЕ"] = op["ШЧ"] - op["СЧ"]
     cat = cat.merge(shch_cat, on="Категория", how="left") if shch_cat is not None \
         else cat.assign(ШЧ=pd.NA)
+    miss_op = op[op["ШЧ"].isna() & op["СЧ"].gt(0)]
+    miss_cat = cat[cat["ШЧ"].isna() & cat["Категория"].ne("Итого")]
+    ck.add("ШЧ", "Не найдена ШЧ для действующих ОП после сопоставления", len(miss_op), miss_op["Группа"], "Ошибка")
+    ck.add("ШЧ", "Не найдена ШЧ для категорий после сопоставления", len(miss_cat), miss_cat["Категория"], "Ошибка")
+    log(f"  ШЧ: источник {shch_path or 'не найден'}; месяц {srez:%m.%Y}; "
+        f"пропущено ОП: {len(miss_op)}, категорий: {len(miss_cat)}")
     if shch_cat is not None:        # «Итого» ШЧ считаем сами, если отдел его не проставил
         i = cat.Категория == "Итого"
         if cat.loc[i, "ШЧ"].isna().all():
-            cat.loc[i, "ШЧ"] = cat[cat.Категория.isin(C.CAT_TOP)]["ШЧ"].sum()
+            cat.loc[i, "ШЧ"] = cat[cat.Категория.isin(C.CAT_TOP)]["ШЧ"].sum(min_count=len(C.CAT_TOP))
 
     if op["СЧ"].sum() != cat.loc[cat.Категория == "Итого", "СЧ"].iloc[0]:
         ck.add("Своды", "СЧ по ОП не равна СЧ по категориям", 1, level="Ошибка")
