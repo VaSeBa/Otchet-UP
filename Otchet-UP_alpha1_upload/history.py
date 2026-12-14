@@ -32,9 +32,9 @@ def _upsert(old, new, year, month):
     return out.sort_values(["Год", "Месяц_№"], kind="stable").reset_index(drop=True)
 
 
-def update(path, res):
+def update(path, res, prior=None, save=True):
     """Дописывает (или перезаписывает) отчётный месяц в историю."""
-    h = load(path)
+    h = load(path) if prior is None else prior
     y, m = res["year"], res["month"]
     op = res["op"][["Группа", "СЧ", "СЯЧ", "ШЧ", "ШЕ"]]
     op = op[(op["СЧ"] > 0) | op["ШЧ"].fillna(0).gt(0)]          # закрытые ОП не дописываем
@@ -49,11 +49,16 @@ def update(path, res):
     h["ДЕФ"] = _upsert(h["ДЕФ"], res["def"], y, m)
     if res["top"] is not None:
         h["Причины"] = _upsert(h["Причины"], res["top"], y, m)
+    if save:
+        write(path, h)
+    return h
+
+
+def write(path, h):
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
         for s in SHEETS:
             if not h[s].empty:
                 h[s].to_excel(xw, sheet_name=s, index=False)
-    return h
 
 
 def year_slice(h, year, upto_month):
